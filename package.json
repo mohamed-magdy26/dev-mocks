@@ -1,6 +1,6 @@
 {
   "name": "dev-mocks",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Dev-only panel that makes chosen API requests fail, for React apps. Built on MSW.",
   "type": "module",
   "main": "./dist/index.js",

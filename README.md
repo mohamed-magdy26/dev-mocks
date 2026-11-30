@@ -28,7 +28,7 @@ The package works only on the dev server. A production build contains none of it
 In a terminal at the root of your repo, run:
 
 ```
-npm install -D https://github.com/mohamed-magdy26/dev-mocks/releases/download/v1.0.0/dev-mocks-1.0.0.tgz
+npm install -D https://github.com/mohamed-magdy26/dev-mocks/releases/download/v2.0.0/dev-mocks-2.0.0.tgz
 npx dev-mocks init
 npm run dev
 ```
@@ -46,7 +46,7 @@ After the reload, that request answers with status 500, and your app shows its e
 
 ## Install
 
-The first command above downloads the built package from the `v1.0.0` release of
+The first command above downloads the built package from the `v2.0.0` release of
 [mohamed-magdy26/dev-mocks](https://github.com/mohamed-magdy26/dev-mocks), and it needs no GitHub login.
 The second command, `npx dev-mocks init`, connects the package to your app. Without it, the ⚙️ button
 never appears.
