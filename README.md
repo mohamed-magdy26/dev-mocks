@@ -27,7 +27,7 @@ The package works only on the dev server. A production build contains none of it
 In a terminal at the root of your repo, run:
 
 ```
-npm install -D https://github.com/mohamed-magdy26/dev-mocks/releases/download/v0.3.1/dev-mocks-0.3.1.tgz
+npm install -D https://github.com/mohamed-magdy26/dev-mocks/releases/download/v1.0.0/dev-mocks-1.0.0.tgz
 npx dev-mocks init
 npm run dev
 ```
@@ -45,7 +45,7 @@ After the reload, that request answers with status 500, and your app shows its e
 
 ## Install
 
-The first command above downloads the built package from the `v0.3.1` release of
+The first command above downloads the built package from the `v1.0.0` release of
 [mohamed-magdy26/dev-mocks](https://github.com/mohamed-magdy26/dev-mocks), and it needs no GitHub login.
 The second command, `npx dev-mocks init`, connects the package to your app. Without it, the ⚙️ button
 never appears.
@@ -758,7 +758,7 @@ npm pack
 ```
 
 `npm test` runs 219 tests in 7 files. `npm pack` builds `dist/` first, then writes
-`dev-mocks-0.3.1.tgz`. The build starts with `npm run build:css`: Tailwind 3 compiles
+`dev-mocks-1.0.0.tgz`. The build starts with `npm run build:css`: Tailwind 3 compiles
 `src/runtime/panel/panel.css` into `src/runtime/panel/styles.generated.ts`, a file git ignores. The panel
 puts that CSS inside its shadow root (a separate DOM tree that your app's CSS cannot reach). The build
 turns every `rem` into `px`, so the panel keeps its size even when your app changes the `<html>` font size. Raise `"version"` in `package.json` before you share a changed build, so
