@@ -164,15 +164,61 @@ function notCodeLines(code: string, ast: AstNode): Set<number> {
   return lines
 }
 
-/** Adds the startDevMocks import after the last import, and wraps the render statement in startDevMocks().then(...). */
+const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
+
+function sourceOf(node: AstNode): string {
+  return (node.source as { value: string }).value
+}
+
+function isPackageImport(node: AstNode): boolean {
+  const source = sourceOf(node)
+  return (node.specifiers as unknown[]).length > 0 && !source.startsWith('.') && !source.startsWith('/')
+}
+
+function lineStartOf(code: string, offset: number): number {
+  return code.lastIndexOf('\n', offset - 1) + 1
+}
+
+/**
+ * The start of the line holding `node`, moved up over comment lines that touch it with no blank line between.
+ * Never moves above the file's first statement: comments there are a header, and pragmas such as
+ * `// @ts-nocheck` or `@jsxImportSource` only work while they stay above every statement.
+ */
+function startAbove(code: string, node: AstNode, firstStatement: AstNode): number {
+  let start = lineStartOf(code, node.start ?? 0)
+  if (node === firstStatement) return start
+  const comments = (node.leadingComments as AstNode[] | undefined) ?? []
+  for (const comment of [...comments].reverse()) {
+    const commentStart = comment.start ?? 0
+    const ownLine = /^[ \t]*$/.test(code.slice(lineStartOf(code, commentStart), commentStart))
+    const touches = /^[ \t]*\r?\n$/.test(code.slice(comment.end ?? 0, start))
+    if (!ownLine || !touches) break
+    start = lineStartOf(code, commentStart)
+  }
+  return start
+}
+
+function lineEndOf(code: string, offset: number): number {
+  const newline = code.indexOf('\n', offset)
+  if (newline === -1) return code.length
+  return code[newline - 1] === '\r' ? newline - 1 : newline
+}
+
+/**
+ * Adds the startDevMocks import where the simple-import-sort lint rule expects it, among the package imports in
+ * alphabetical order, and wraps the render statement in startDevMocks().then(...).
+ */
 export function wrapRender(code: string, ast: AstNode, statement: RenderStatement): string {
   const eol = code.includes('\r\n') ? '\r\n' : '\n'
   const program = ast.program as AstNode
   const imports = (program.body as AstNode[]).filter((node) => node.type === 'ImportDeclaration')
   const firstSource = imports[0]?.source as AstNode | undefined
   const quote = typeof firstSource?.start === 'number' ? code[firstSource.start] : "'"
-  const lastImportEnd = imports.at(-1)?.end ?? 0
-  const semicolon = imports.length === 0 || code[lastImportEnd - 1] === ';' ? ';' : ''
+  const packageImports = imports.filter(isPackageImport)
+  const sortsAfter = packageImports.find((node) => collator.compare(sourceOf(node), PACKAGE_NAME) > 0)
+  const previous = packageImports.at(-1) ?? imports.at(-1)
+  const styleEnd = (sortsAfter ?? previous)?.end ?? 0
+  const semicolon = imports.length === 0 || code[styleEnd - 1] === ';' ? ';' : ''
   const importLine = `import { startDevMocks } from ${quote}${PACKAGE_NAME}${quote}${semicolon}`
 
   const lineStart = code.lastIndexOf('\n', statement.start - 1) + 1
@@ -195,12 +241,14 @@ export function wrapRender(code: string, ast: AstNode, statement: RenderStatemen
   const closing = original.endsWith(';') ? '});' : '})'
   const wrapped = `startDevMocks().then(() => {${eol}${body}${eol}${indent}${closing}`
 
+  const firstStatement = (program.body as AstNode[])[0]
+  const importAt = sortsAfter ? startAbove(code, sortsAfter, firstStatement) : previous ? lineEndOf(code, previous.end ?? 0) : 0
   const edits = [
     { start: statement.start, end: statement.end, text: wrapped },
     {
-      start: lastImportEnd,
-      end: lastImportEnd,
-      text: imports.length > 0 ? `${eol}${importLine}` : `${importLine}${eol}`,
+      start: importAt,
+      end: importAt,
+      text: !sortsAfter && previous ? `${eol}${importLine}` : `${importLine}${eol}`,
     },
   ].sort((a, b) => b.start - a.start)
   return edits.reduce((result, edit) => result.slice(0, edit.start) + edit.text + result.slice(edit.end), code)

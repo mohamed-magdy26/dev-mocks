@@ -8,6 +8,8 @@ unchanged.
 
 The package is built on MSW (Mock Service Worker), a library that answers requests inside the browser
 through a service worker (a background script that the browser runs between the page and the network).
+dev-mocks carries its own copy of MSW 2.15.0 inside its files, so you do not install msw, and msw's own
+dependencies never enter your `package-lock.json`.
 
 The package works only on the dev server. A production build contains none of its code, see
 [Production builds](#production-builds).
@@ -16,11 +18,10 @@ The package works only on the dev server. A production build contains none of it
 
 - A React 18 or newer app that uses Vite or Rsbuild. Other bundlers work too, but you pass the entry file
   yourself with `--entry`.
-- Node 18.17 or newer.
+- Node 18.17 or newer on the laptop that runs `npx dev-mocks init`. A build machine with an older Node,
+  for example a `node:18.15.0` Docker image, only installs the package and never runs `init`. npm there
+  prints an `EBADENGINE` warning for dev-mocks and installs it anyway.
 - npm, pnpm or yarn.
-- msw 2.8 or newer. `init` installs the newest msw 2 when your repo has no msw. When your repo already has
-  an older msw 2, for example 2.3 for tests, run `npm install -D "msw@^2.8.0"` first, because the panel
-  uses `isCommonAssetRequest`, a function that msw added in 2.8.0.
 
 ## Quick start
 
@@ -56,15 +57,13 @@ both places of the URL.
 
 ## What `npx dev-mocks init` does
 
-This walk uses a real run in a Vite 4 repo. The terminal shows these
-lines. npm and MSW print their own lines between the `$` lines, and they are left out here.
+This walk uses a real run in an Rsbuild repo. There, `src/index.tsx` contains only
+`import "./bootstrap"`, and `src/bootstrap.tsx` renders the app. The terminal shows these lines:
 
 ```
-✔ entry: src/main.tsx
-$ npm install -D "msw@^2"
-$ npx msw init public --save
-✔ MSW worker file written to public/mockServiceWorker.js
-✔ wrapped the render call in src/main.tsx:13
+✔ entry: src/index.tsx
+✔ MSW worker file written to public/mockServiceWorker.mjs
+✔ wrapped the render call in src/bootstrap.tsx:10
 
 Done. Start your dev server. A ⚙️ tab appears on the right edge of the page, near the bottom.
 ```
@@ -72,55 +71,60 @@ Done. Start your dev server. A ⚙️ tab appears on the right edge of the page,
 | When this happens | `init` does this |
 |---|---|
 | `init` starts | It checks that `package.json` exists, and that no file under `src/` imports `msw/browser`. |
-| It looks for the entry file | It reads `index.html` and takes the first `<script type="module" src="/src/main.tsx">`. Result: `src/main.tsx`. |
-| It looks for the render call | It finds `ReactDOM.createRoot(rootElement).render(` on line 13 of `src/main.tsx`. |
-| `msw` is missing from `package.json` | It runs `npm install -D "msw@^2"`. When `msw` is already listed, it skips this step. |
-| `msw` is installed | It runs `npx msw init public --save`. This command copies `mockServiceWorker.js` into `public/`. It also adds `"msw": { "workerDirectory": ["public"] }` to `package.json`, so a later `msw` upgrade updates the worker file. |
-| Both commands succeeded | Only now does `init` edit your source file. It adds one import and wraps the render call. |
+| It looks for the entry file | `@rsbuild/core` is in `package.json`, so it follows the Rsbuild row of [How `init` finds the entry file](#how-init-finds-the-entry-file). Result: `src/index.tsx`. |
+| It looks for the render call | `src/index.tsx` has none, so it follows `import "./bootstrap"` and finds `root.render(` on line 10 of `src/bootstrap.tsx`. |
+| Every check passed | It copies `mockServiceWorker.mjs` from the dev-mocks package into `public/`. It installs nothing. |
+| The worker file is in place | Only now does `init` edit your source file. It adds one import and wraps the render call. |
 
 These files change in the repo:
 
 ```
 my-app/
-├── package.json             ← "msw" and "dev-mocks" in devDependencies, and the new "msw" field
-├── package-lock.json        ← updated by npm
+├── package.json              ← "dev-mocks" in devDependencies, written by npm install
+├── package-lock.json         ← updated by npm install, with no msw entries
 ├── public/
-│   └── mockServiceWorker.js ← new file, written by MSW
+│   └── mockServiceWorker.mjs ← new file, copied by init
 └── src/
-    └── main.tsx             ← one new import, and the render call is wrapped
+    └── bootstrap.tsx         ← one new import, and the render call is wrapped
 ```
 
-This is the real change in `src/main.tsx`:
+This is the real change in `src/bootstrap.tsx`:
 
 ```tsx
 // before
-import './index.css';
+import "./index.css";
 
-const rootElement = document.getElementById('root');
-// ...
-ReactDOM.createRoot(rootElement).render(
+import React from "react";
+import ReactDOM from "react-dom/client";
+
+import App from "./App";
+import reportWebVitals from "./reportWebVitals";
+
+const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+root.render(
   <React.StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
-  </React.StrictMode>
+    <App isStandalone />
+  </React.StrictMode>,
 );
 ```
 
 ```tsx
 // after
-import './index.css';
-import { startDevMocks } from 'dev-mocks';
+import "./index.css";
 
-const rootElement = document.getElementById('root');
-// ...
+import { startDevMocks } from "dev-mocks";
+import React from "react";
+import ReactDOM from "react-dom/client";
+
+import App from "./App";
+import reportWebVitals from "./reportWebVitals";
+
+const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 startDevMocks().then(() => {
-  ReactDOM.createRoot(rootElement).render(
+  root.render(
     <React.StrictMode>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </React.StrictMode>
+      <App isStandalone />
+    </React.StrictMode>,
   );
 });
 ```
@@ -129,9 +133,37 @@ The app renders only after `startDevMocks()` finishes. On the dev server, `start
 when MSW is ready, so the app's first requests already go through your rules. When MSW fails to start,
 `startDevMocks()` logs an error and still finishes, so the app still renders, without mocks.
 
-A second real run, in an Rsbuild repo, shows a different path. There,
-`src/index.tsx` contains only `import "./bootstrap"`. `init` follows that import and wraps the
-`root.render(...)` call on line 9 of `src/bootstrap.tsx`.
+### Where the new import goes
+
+`init` puts the import where the `simple-import-sort` lint rule expects it, so that rule stays quiet.
+
+| Your file's imports | The new line goes |
+|---|---|
+| A package import sorts after `dev-mocks`, such as `react` | Directly above the first such import, as in the walk above |
+| Every package import sorts before `dev-mocks`, such as `axios` and `clsx` | Directly below the last package import, above the `./` imports |
+| No package imports | Below the last import |
+
+Comments stay where they work. When the new line goes above your file's first import, it goes below any
+header comment, so `// @ts-nocheck` or a license header stays on line 1. Above any later import, the new
+line also goes above the comment lines that touch that import, such as `// eslint-disable-next-line`. A
+comment at the end of an import's line stays on that line.
+
+### Lint and Prettier
+
+The worker file ends in `.mjs` on purpose. Many ESLint setups lint `"**/*.{ts,tsx,js,jsx}"` with type
+information. That pattern does not match `.mjs`, so ESLint never reads the worker file. A `.js` file in
+`public/` would fail there with a parsing error, because `tsconfig.json` does not include it.
+
+Prettier is different. `prettier --check .` checks `.mjs` files, and MSW's file may not match your
+Prettier settings. In the walk above, the check printed `[warn] public/mockServiceWorker.mjs`. `init`
+does not format your files. Run this once at the repo root, and commit the result:
+
+```
+npx prettier --write public/mockServiceWorker.mjs
+```
+
+Formatting the file is safe. MSW checks the worker's version through a value written inside the file,
+and Prettier does not change that value.
 
 ### How `init` finds the entry file
 
@@ -490,8 +522,8 @@ You pass the options in your render file, in the call that `init` wrote.
 // Keep the call in the file, but turn the mocks off. No MSW, no ⚙️ button.
 startDevMocks({ enabled: false }).then(() => { /* render */ })
 
-// The app runs under a base path, so the dev server serves the worker file at /checkout/mockServiceWorker.js.
-startDevMocks({ serviceWorkerUrl: '/checkout/mockServiceWorker.js' }).then(() => { /* render */ })
+// The app runs under a base path, so the dev server serves the worker file at /checkout/mockServiceWorker.mjs.
+startDevMocks({ serviceWorkerUrl: '/checkout/mockServiceWorker.mjs' }).then(() => { /* render */ })
 
 // A browser extension already uses Alt+Shift+M, so Ctrl+Alt+K opens and closes the panel instead.
 startDevMocks({ shortcut: 'Ctrl+Alt+K' }).then(() => { /* render */ })
@@ -501,7 +533,7 @@ startDevMocks({ shortcut: 'Ctrl+Alt+K', shrinkShortcut: 'Ctrl+Alt+J' }).then(() 
 ```
 
 You need `serviceWorkerUrl` when your app runs under a base path, for example Vite's `base: '/checkout/'`.
-Without it, MSW looks for `/mockServiceWorker.js` and gets a 404. Then the console shows
+Without it, MSW looks for `/mockServiceWorker.mjs` and gets a 404. Then the console shows
 `[dev-mocks] Mocks are off because MSW failed to start.` and the ⚙️ button does not appear.
 
 `shortcut` opens the panel and closes it again, and `shrinkShortcut` shrinks the ⚙️ tab to a bar on the
@@ -527,7 +559,7 @@ and `dev-mocks:rules` found 0 matches.
 
 Two things still apply to production builds:
 
-- `public/mockServiceWorker.js` is copied into the build output, because the bundler copies every file
+- `public/mockServiceWorker.mjs` is copied into the build output, because the bundler copies every file
   in `public/`. The file does nothing there, because production never registers it.
 - Your render file still imports `dev-mocks`, so the build machine needs devDependencies
   installed. `npm ci` installs them. `npm ci --omit=dev` does not, and the build then fails.
@@ -539,7 +571,7 @@ If you have not committed the changes, run these commands at the repo root in Po
 
 ```
 git restore package.json package-lock.json src/main.tsx
-Remove-Item public/mockServiceWorker.js
+Remove-Item public/mockServiceWorker.mjs
 npm ci
 ```
 
@@ -547,10 +579,29 @@ If you already committed the changes, undo them by hand:
 
 1. In your render file, delete the `import { startDevMocks } from 'dev-mocks'` line. Then
    move the render call out of `startDevMocks().then(() => { ... })` and delete the wrapper.
-2. In a terminal at the repo root, run `npm uninstall dev-mocks`. Also run `npm uninstall msw`,
-   but only when `init` installed msw. When your repo used msw before, for example in tests, keep msw.
-3. In `package.json`, delete the `"msw": { "workerDirectory": [...] }` field.
-4. Delete `public/mockServiceWorker.js`.
+2. In a terminal at the repo root, run `npm uninstall dev-mocks`.
+3. Delete `public/mockServiceWorker.mjs`.
+
+## Upgrade from 1.0.0
+
+dev-mocks 1.0.0 installed msw into your repo and wrote `public/mockServiceWorker.js`. Newer versions
+carry msw inside and use `public/mockServiceWorker.mjs`. First install the new version with the
+`npm install -D` command from [Quick start](#quick-start), using the new version number in both places of
+the URL. Then run these steps at the repo root:
+
+1. Run `npx dev-mocks init`. It copies `public/mockServiceWorker.mjs`, prints that
+   `public/mockServiceWorker.js` is no longer used, and leaves your render file alone.
+2. If your render file passes `serviceWorkerUrl` to `startDevMocks()`, change the file name at its end
+   from `mockServiceWorker.js` to `mockServiceWorker.mjs`. For example,
+   `'/checkout/mockServiceWorker.js'` becomes `'/checkout/mockServiceWorker.mjs'`. Without this change,
+   the page keeps asking for the old file, and the mocks turn off after step 3.
+3. Delete `public/mockServiceWorker.js`, unless your own MSW setup, for example in tests, needs it.
+4. Run `npm uninstall msw`, but only when 1.0.0's `init` installed it. When your repo used msw before,
+   for example in tests, keep msw.
+5. In `package.json`, delete the `"msw": { "workerDirectory": ["public"] }` field, which 1.0.0's `init`
+   added.
+
+After step 4, `package-lock.json` no longer lists msw or its dependencies, such as `@inquirer/confirm`.
 
 ## When `init` stops
 
@@ -566,8 +617,6 @@ happens before `init` edits a source file.
 | `Found 2 render calls in src/... (lines ...)` | One file renders two React roots, and `init` cannot tell which one is the app. | Add the two lines by hand, see below. |
 | `Found render calls in 2 files (...)` | Two files that the entry file imports both render. | Run `init` again with `--entry` pointing at the file that renders the app, or add the lines by hand. |
 | `--public-dir may only contain letters, digits, ...` | The folder name has a space or another character that `init` does not accept. | Pass a plain folder name, such as `--public-dir static`. |
-| `Installing msw failed.` | npm, pnpm or yarn failed. Its own error is printed above. | Fix that error, then run `init` again. |
-| `msw init failed.` | `npx msw init` failed. Its own error is printed above. msw may already be installed at this point. | Fix that error, then run `init` again. |
 
 For the render-call stops, `init` also prints the two lines to add by hand:
 
@@ -579,16 +628,16 @@ startDevMocks().then(() => {
 })
 ```
 
-When you add the lines by hand, also run `npx msw init public --save` at the repo root, so the worker
-file exists.
+When you add the lines by hand, also copy the worker file, so it exists. In PowerShell at the repo root:
+
+```
+Copy-Item node_modules/dev-mocks/dist/mockServiceWorker.mjs public/
+```
 
 ## Known limits
 
 - In a file with no imports, `init` puts the new import on line 1. That is above a `'use strict'` line
   or a header comment. Move the import by hand if that matters to you.
-- In a pnpm workspace, the lockfile sits at the workspace root, and `init` does not look there. `init`
-  then installs msw with npm. Run `pnpm add -D "msw@^2"` first. `init` skips the install when msw is
-  already in `package.json`.
 - A request sent with `mode: 'no-cors'` gets an opaque answer (an answer the page is not allowed to read),
   and MSW reports no answer for it. Its row in the "Requests" tab stays `pending`, and shows `no answer`
   after the next reload.
@@ -622,7 +671,7 @@ Both of these register at `/` on your dev server:
 
 | Who registers | Which file | When |
 | --- | --- | --- |
-| MSW, started by `startDevMocks()` | `/mockServiceWorker.js` | every page load, inside `startDevMocks()` |
+| MSW, started by `startDevMocks()` | `/mockServiceWorker.mjs` | every page load, inside `startDevMocks()` |
 | Your app | usually `/sw.js` or `/service-worker.js` | wherever your app calls `register()` |
 
 So on every page load the two race, and the one that registers last controls the page:
@@ -630,7 +679,7 @@ So on every page load the two race, and the one that registers last controls the
 | When this happens | The browser does this |
 | --- | --- |
 | Your app registers `/sw.js` after `startDevMocks()` finished | `/sw.js` takes the scope `/`. Your rules stop answering. The ⚙️ panel still opens and still lists the rules, which is why this is confusing. |
-| `startDevMocks()` registers after your app did | `/mockServiceWorker.js` takes the scope `/`. Your rules answer, and whatever your own worker did, for example serving a cached page offline, stops. |
+| `startDevMocks()` registers after your app did | `/mockServiceWorker.mjs` takes the scope `/`. Your rules answer, and whatever your own worker did, for example serving a cached page offline, stops. |
 | Nobody reloads, and a worker is already installed from an earlier visit | The installed worker keeps control until the page is reloaded. The symptom can therefore survive the change you just made. |
 
 ### What you would see
@@ -648,7 +697,7 @@ So on every page load the two race, and the one that registers last controls the
 2. In DevTools, open the "Application" tab.
 3. In the Application tab's left sidebar, click "Service workers".
 4. Read the "Source" line of the worker marked `#NNNN activated and is running`. When it names
-   `mockServiceWorker.js`, MSW holds the page. When it names your own file, for example `sw.js`, your
+   `mockServiceWorker.mjs`, MSW holds the page. When it names your own file, for example `sw.js`, your
    app holds the page.
 
 ### Turn your own worker off on the dev server
@@ -710,7 +759,7 @@ MSW picks that path only when the browser has no service worker support, and ver
 option to ask for it. So dev-mocks cannot offer it either today.
 
 MSW does expose one more escape hatch, an option called `findWorker`, which lets a project keep its own
-worker and load MSW's script inside it with `importScripts('/mockServiceWorker.js')`. `startDevMocks()`
+worker and load MSW's script inside it with `importScripts('/mockServiceWorker.mjs')`. `startDevMocks()`
 does not pass that option through today. If your report back says you need it, it is a small change to
 `src/runtime/start.ts` and we can add it.
 
@@ -731,7 +780,7 @@ Please write down these five things and send them over.
 ## Troubleshooting
 
 **The ⚙️ button does not appear, and the console shows `[dev-mocks] Mocks are off because MSW failed to
-start.`** In the browser, open `http://localhost:5173/mockServiceWorker.js`, with your own port. When the
+start.`** In the browser, open `http://localhost:5173/mockServiceWorker.mjs`, with your own port. When the
 browser shows your app's HTML or a 404 instead of JavaScript, the worker file is missing or sits at
 another path. Run `npx dev-mocks init` again at the repo root. For an app under a base path, set
 `serviceWorkerUrl`, see [`startDevMocks()` options](#startdevmocks-options).
@@ -742,10 +791,11 @@ work. In Vite 4, `npx vite --no-https` does that. On our laptops, Kaspersky Endp
 intercepts `https://localhost` and breaks it with `ERR_HTTP2_PROTOCOL_ERROR`, which is one more reason to
 use http locally.
 
-**After you upgrade msw, MSW warns that the worker file comes from a different msw version.** msw
-normally updates `public/mockServiceWorker.js` with a postinstall script (a script that npm runs after it
-installs a package). npm 11 can skip that script when it is not on your allowed-scripts list. Run
-`npx msw init public --save` at the repo root to update the file yourself.
+**After you upgrade dev-mocks, MSW warns in the console that the worker file comes from a different msw
+version.** A newer dev-mocks can carry a newer msw, while `public/mockServiceWorker.mjs` is still the
+copy from your first `init`. Run `npx dev-mocks init` again at the repo root. It copies the matching
+worker file over the old one, and it leaves your render file alone, because that file already calls
+`startDevMocks()`.
 
 ## For the maintainer: build the `.tgz` file
 
@@ -757,12 +807,20 @@ npm test
 npm pack
 ```
 
-`npm test` runs 219 tests in 7 files. `npm pack` builds `dist/` first, then writes
-`dev-mocks-1.0.0.tgz`. The build starts with `npm run build:css`: Tailwind 3 compiles
-`src/runtime/panel/panel.css` into `src/runtime/panel/styles.generated.ts`, a file git ignores. The panel
-puts that CSS inside its shadow root (a separate DOM tree that your app's CSS cannot reach). The build
-turns every `rem` into `px`, so the panel keeps its size even when your app changes the `<html>` font size. Raise `"version"` in `package.json` before you share a changed build, so
-teammates can tell the two files apart.
+`npm test` runs 226 tests in 7 files. `npm pack` builds `dist/` first with `scripts/build.mjs`, then
+writes `dev-mocks-<version>.tgz`. The build runs these steps in order:
+
+| Step | What it writes |
+|---|---|
+| `scripts/build-css.mjs` | Tailwind 3 compiles `src/runtime/panel/panel.css` into `src/runtime/panel/styles.generated.ts`, a file git ignores. The panel puts that CSS inside its shadow root (a separate DOM tree that your app's CSS cannot reach). The build turns every `rem` into `px`, so the panel keeps its size even when your app changes the `<html>` font size. |
+| `tsc` | `dist/index.js` and the CLI in `dist/cli/`. |
+| esbuild | `dist/runtime/start.js`, one file that contains the panel and msw itself. React stays outside, so the page uses the app's own React. The build stops with an error when the file still imports msw. |
+| Copy | `dist/mockServiceWorker.mjs`, copied from `node_modules/msw/lib/mockServiceWorker.js`. It must come from the same msw that esbuild bundled, because msw rejects a worker file from another msw version. |
+| Licenses | `dist/THIRD_PARTY_LICENSES.md`, with the license text of every package inside `start.js`. |
+
+To move to a newer msw, raise `msw` in `devDependencies`, run `npm install`, and build. The bundle and the
+worker file then both come from the new msw. Raise `"version"` in `package.json` before you share a
+changed build, so teammates can tell the two files apart.
 
 ### Try the panel in the example app
 

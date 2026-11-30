@@ -20,7 +20,7 @@
   ],
   "scripts": {
     "build:css": "node scripts/build-css.mjs",
-    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && npm run build:css && tsc -p tsconfig.json",
+    "build": "node scripts/build.mjs",
     "typecheck": "npm run build:css && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "example": "node scripts/example.mjs source",
@@ -31,7 +31,6 @@
     "node": ">=18.17"
   },
   "peerDependencies": {
-    "msw": "^2.8.0",
     "react": ">=18",
     "react-dom": ">=18"
   },
@@ -39,6 +38,7 @@
     "@types/node": "^20.19.43",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
+    "esbuild": "^0.28.2",
     "msw": "^2.15.0",
     "postcss": "^8.5.32",
     "react": "^18.3.1",

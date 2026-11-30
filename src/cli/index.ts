@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { PACKAGE_NAME, parseSource, wrapRender } from './ast.js'
-import { findEntry, findRenderFiles, hasDependency, SOURCE_EXTENSIONS, type PackageJson } from './entry.js'
+import { findEntry, findRenderFiles, SOURCE_EXTENSIONS, type PackageJson } from './entry.js'
 
 const HELP = `Usage: npx dev-mocks init [--entry <file>] [--public-dir <dir>]
 
 Sets up the dev-mocks panel in the repo in the current folder:
-  1. installs msw if it is missing, and writes the MSW worker file into the public folder
+  1. copies the MSW worker file (mockServiceWorker.mjs) into the public folder
   2. wraps your createRoot(...).render(...) call in startDevMocks().then(...)
 
 Options:
@@ -24,22 +24,9 @@ const MANUAL_STEPS = `Add these lines yourself, in the file that calls createRoo
     // move your existing createRoot(...).render(...) call in here
   })`
 
-function run(command: string, cwd: string): boolean {
-  console.log(`$ ${command}`)
-  // npx hands the user's .npmrc settings to children as npm_config_* variables. npm 11 reads
-  // npm_config_allow_scripts as the --allow-scripts flag and refuses it in a project install
-  // (EALLOWSCRIPTS), so the child must read that setting from .npmrc itself.
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'npm_config_allow_scripts'),
-  )
-  return spawnSync(command, { cwd, stdio: 'inherit', shell: true, env }).status === 0
-}
-
-function installMswCommand(cwd: string): string {
-  if (existsSync(join(cwd, 'pnpm-lock.yaml'))) return 'pnpm add -D "msw@^2"'
-  if (existsSync(join(cwd, 'yarn.lock')) && !existsSync(join(cwd, 'package-lock.json'))) return 'yarn add -D "msw@^2"'
-  return 'npm install -D "msw@^2"'
-}
+// Not .js: shared ESLint setups lint "**/*.{ts,tsx,js,jsx}" with type information, and fail to parse a .js file
+// in public/ that tsconfig.json does not include. Browsers accept any name for a service worker script.
+const WORKER_FILE = 'mockServiceWorker.mjs'
 
 function findExistingMswSetup(cwd: string): string | undefined {
   const srcDir = join(cwd, 'src')
@@ -93,13 +80,12 @@ function init(cwd: string, entryOption: string | undefined, publicDir: string): 
     )
   }
 
-  if (!hasDependency(pkg, 'msw') && !run(installMswCommand(cwd), cwd)) {
-    throw new Error('Installing msw failed. Read the output above.')
+  mkdirSync(join(cwd, publicDir), { recursive: true })
+  copyFileSync(fileURLToPath(new URL(`../${WORKER_FILE}`, import.meta.url)), join(cwd, publicDir, WORKER_FILE))
+  console.log(`✔ MSW worker file written to ${publicDir}/${WORKER_FILE}`)
+  if (existsSync(join(cwd, publicDir, 'mockServiceWorker.js'))) {
+    console.log(`  ${publicDir}/mockServiceWorker.js is no longer used by dev-mocks. Delete it unless your own MSW setup needs it.`)
   }
-  if (!run(`npx msw init ${publicDir} --save`, cwd)) {
-    throw new Error('msw init failed. Read the output above.')
-  }
-  console.log(`✔ MSW worker file written to ${publicDir}/mockServiceWorker.js`)
 
   const [statement] = target.statements
   const renderPath = join(cwd, target.file)

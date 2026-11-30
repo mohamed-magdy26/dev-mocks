@@ -29,11 +29,11 @@ describe('wrapRender', () => {
     ])
     expect(wrap(input)).toBe(
       lf([
+        "import { startDevMocks } from 'dev-mocks';",
         "import React from 'react';",
         "import ReactDOM from 'react-dom/client';",
         "import App from './App';",
         "import './index.css';",
-        "import { startDevMocks } from 'dev-mocks';",
         '',
         "const rootElement = document.getElementById('root');",
         '',
@@ -68,11 +68,11 @@ describe('wrapRender', () => {
     ])
     expect(wrap(input)).toBe(
       crlf([
+        'import { startDevMocks } from "dev-mocks";',
         'import React from "react";',
         'import ReactDOM from "react-dom/client";',
         'import App from "./App";',
         'import reportWebVitals from "./reportWebVitals";',
-        'import { startDevMocks } from "dev-mocks";',
         '',
         'const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);',
         'startDevMocks().then(() => {',
@@ -103,9 +103,9 @@ describe('wrapRender', () => {
     ])
     expect(wrap(input)).toBe(
       lf([
+        'import { startDevMocks } from "dev-mocks"',
         'import ReactDOM from "react-dom/client"',
         'import App from "./App"',
-        'import { startDevMocks } from "dev-mocks"',
         '',
         'const rootEl = document.getElementById("root")',
         'if (rootEl) {',
@@ -188,6 +188,123 @@ describe('wrapRender', () => {
       '',
     ])
     expect(wrap(input)).toContain('\nline two`}</pre>')
+  })
+
+  it('places the import between package imports in alphabetical order', () => {
+    const input = lf([
+      "import { Button } from 'antd';",
+      "import { createRoot } from 'react-dom/client';",
+      "import App from './App';",
+      '',
+      "createRoot(document.getElementById('root')!).render(<App />);",
+      '',
+    ])
+    expect(wrap(input).split('\n').slice(0, 4)).toEqual([
+      "import { Button } from 'antd';",
+      "import { startDevMocks } from 'dev-mocks';",
+      "import { createRoot } from 'react-dom/client';",
+      "import App from './App';",
+    ])
+  })
+
+  it('places the import after the last package import when every package sorts before it', () => {
+    const input = lf([
+      "import axios from 'axios';",
+      "import { clsx } from 'clsx';",
+      "import App from './App';",
+      '',
+      "createRoot(document.getElementById('root')!).render(<App />);",
+      '',
+    ])
+    expect(wrap(input).split('\n').slice(0, 4)).toEqual([
+      "import axios from 'axios';",
+      "import { clsx } from 'clsx';",
+      "import { startDevMocks } from 'dev-mocks';",
+      "import App from './App';",
+    ])
+  })
+
+  it('keeps a comment line attached to the import it describes', () => {
+    const input = lf([
+      "import { Button } from 'antd';",
+      '// Concurrent rendering root.',
+      "import { createRoot } from 'react-dom/client';",
+      '',
+      "createRoot(document.getElementById('root')!).render(<App />);",
+      '',
+    ])
+    expect(wrap(input).split('\n').slice(0, 4)).toEqual([
+      "import { Button } from 'antd';",
+      "import { startDevMocks } from 'dev-mocks';",
+      '// Concurrent rendering root.',
+      "import { createRoot } from 'react-dom/client';",
+    ])
+  })
+
+  it('keeps a header pragma above every statement', () => {
+    const input = lf([
+      '// @ts-nocheck',
+      "import { createRoot } from 'react-dom/client';",
+      '',
+      "createRoot(document.getElementById('root')!).render(<App />);",
+      '',
+    ])
+    expect(wrap(input).split('\n').slice(0, 3)).toEqual([
+      '// @ts-nocheck',
+      "import { startDevMocks } from 'dev-mocks';",
+      "import { createRoot } from 'react-dom/client';",
+    ])
+  })
+
+  it('keeps a license header and its blank line above the new import', () => {
+    const input = lf([
+      '/** Copyright Example Ltd. */',
+      '',
+      "import { createRoot } from 'react-dom/client';",
+      '',
+      "createRoot(document.getElementById('root')!).render(<App />);",
+      '',
+    ])
+    expect(wrap(input).split('\n').slice(0, 4)).toEqual([
+      '/** Copyright Example Ltd. */',
+      '',
+      "import { startDevMocks } from 'dev-mocks';",
+      "import { createRoot } from 'react-dom/client';",
+    ])
+  })
+
+  it('does not climb over a comment separated from the import by a blank line', () => {
+    const input = lf([
+      "import { Button } from 'antd';",
+      '// Rendering.',
+      '',
+      "import { createRoot } from 'react-dom/client';",
+      '',
+      "createRoot(document.getElementById('root')!).render(<App />);",
+      '',
+    ])
+    expect(wrap(input).split('\n').slice(0, 5)).toEqual([
+      "import { Button } from 'antd';",
+      '// Rendering.',
+      '',
+      "import { startDevMocks } from 'dev-mocks';",
+      "import { createRoot } from 'react-dom/client';",
+    ])
+  })
+
+  it('leaves a comment at the end of the previous import on its own line', () => {
+    const input = lf([
+      "import axios from 'axios'; // http",
+      "import App from './App';",
+      '',
+      "createRoot(document.getElementById('root')!).render(<App />);",
+      '',
+    ])
+    expect(wrap(input).split('\n').slice(0, 3)).toEqual([
+      "import axios from 'axios'; // http",
+      "import { startDevMocks } from 'dev-mocks';",
+      "import App from './App';",
+    ])
   })
 })
 

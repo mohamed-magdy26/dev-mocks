@@ -1,7 +1,7 @@
 export interface StartDevMocksOptions {
   /** Pass `false` to keep mocks off without removing the call. */
   enabled?: boolean
-  /** Where the dev server serves the MSW worker file. Set it when the app runs under a base path, for example `/checkout/mockServiceWorker.js`. */
+  /** Where the dev server serves the MSW worker file. Set it when the app runs under a base path, for example `/checkout/mockServiceWorker.mjs`. */
   serviceWorkerUrl?: string
   /** Opens the panel and closes it again. Ctrl, Alt, Shift or Meta joined by "+" to one letter, digit or F1 to F12, with at least Ctrl, Alt or Meta. Default "Alt+Shift+M". */
   shortcut?: string

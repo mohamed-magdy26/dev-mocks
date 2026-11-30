@@ -6,7 +6,7 @@ import { toShortcuts } from './panel/settings.js'
 import { requestLog } from './requests.js'
 
 export async function start(options: StartDevMocksOptions): Promise<void> {
-  const { serviceWorkerUrl = '/mockServiceWorker.js', shortcut, shrinkShortcut } = options
+  const { serviceWorkerUrl = '/mockServiceWorker.mjs', shortcut, shrinkShortcut } = options
   const keys = toShortcuts(shortcut, shrinkShortcut)
   requestLog.load()
   addEventListener('pagehide', requestLog.flush)
